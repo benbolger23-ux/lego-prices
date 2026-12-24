@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lego collection value</title>
+<style>
+:root{--bg:#f3f5f7;--card:#fff;--ink:#14181d;--soft:#59636f;--line:#dce1e6;--series:#257de0;--up:#0a6b2d;--down:#b3261e;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#111417;--card:#1a1e23;--ink:#f1f3f5;--soft:#a5afba;--line:#313840;--series:#338ced;--up:#5fcf80;--down:#ff8a80;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:32px 16px 64px}
+h1{font-size:1rem;font-weight:600;margin:0;color:var(--soft)}
+#total{font-size:clamp(2.4rem,9vw,4rem);font-weight:750;line-height:1.1;letter-spacing:-.02em;margin:4px 0}
+.soft{color:var(--soft);font-size:.875rem}.up{color:var(--up)}.down{color:var(--down)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:24px 0}
+h2{font-size:1rem;margin:0 0 8px}
+#chart{position:relative;height:220px}#chart svg{width:100%;height:100%;display:block;touch-action:pan-y}
+#chart text{fill:var(--soft);font-size:12px}
+#tip{position:absolute;top:0;background:var(--ink);color:var(--card);padding:4px 8px;border-radius:6px;font-size:.8rem;pointer-events:none;white-space:nowrap}
+details{margin-top:8px}summary{cursor:pointer;color:var(--soft);font-size:.875rem}
+details div{max-height:240px;overflow:auto}table{border-collapse:collapse}td,th{text-align:left;padding:4px 24px 4px 0;font-size:.875rem;font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:8px;margin:0 0 20px}.tabs button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 14px;min-height:44px;cursor:pointer}.tabs button[aria-pressed=true]{background:var(--ink);color:var(--card);border-color:var(--ink)}
+.bar{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:8px}
+input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px}
+input{flex:1 1 180px;min-width:0}:focus-visible{outline:2px solid var(--series);outline-offset:2px}
+ul{list-style:none;padding:0;margin:0}
+li{display:grid;grid-template-columns:72px 1fr auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.pic{width:72px;height:56px;background:#fff;border-radius:6px;overflow:hidden}
+.pic img{width:100%;height:100%;object-fit:contain}
+.name{font-weight:600;overflow-wrap:anywhere}.val{text-align:right;font-variant-numeric:tabular-nums}.val b{font-size:1.05rem}
+</style>
+</head>
+<body>
+<main>
+<div id="tabs" class="tabs" role="group" aria-label="Show"></div>
+<h1 id="title">Lego collection value</h1>
+<div id="total">…</div>
+<div id="change"></div>
+<div id="meta" class="soft"></div>
+<section class="panel"><h2>Total value over time</h2><div id="chart"></div>
+<details><summary>Show as a table</summary><div><table id="hist"></table></div></details></section>
+<div class="bar">
+<input id="q" type="search" placeholder="Find by name or number" aria-label="Find by name or number">
+<select id="sort" aria-label="Sort"><option value="value">Highest value</option><option value="year">Newest first</option><option value="name">Name</option></select>
+</div>
+<ul id="list"></ul>
+<p id="note" class="soft"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e};
+const cond=s=>s.type==="M"?(s.cond==="N"?"New":"Used"):s.cond==="N"?"Sealed":s.sub==="I"?"Used, incomplete":"Used, complete";
+fetch("prices.json",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.json()}).then(show)
+ .catch(()=>{$("total").textContent="No data";$("meta").textContent="prices.json couldn't be loaded."});
+let view="all",redraw=()=>{};
+const NAMES={all:"Everything",S:"Sets",M:"Minifigures"};
+function show(all){
+ all.sets.forEach(s=>s.type=s.type||"S");
+ const types=["S","M"].filter(t=>all.sets.some(s=>s.type===t));
+ // "Everything" only uses days when every group had a value, so adding a group isn't shown as a gain.
+ const inHist=types.filter(t=>all.history.some(h=>h[t]!=null));
+ const pick=()=>{const use=view==="all"?inHist:[view];
+  render({...all,sets:all.sets.filter(s=>view==="all"||s.type===view),
+   history:use.length?all.history.filter(h=>use.every(t=>h[t]!=null)).map(h=>({date:h.date,total:use.reduce((a,t)=>a+h[t],0)})):[]});
+  [...$("tabs").children].forEach(b=>b.setAttribute("aria-pressed",b.dataset.v===view))};
+ if(types.length>1)["all",...types].forEach(v=>{const b=el("button","",NAMES[v]);b.type="button";b.dataset.v=v;b.onclick=()=>{view=v;pick()};$("tabs").append(b)});
+ pick();new ResizeObserver(()=>redraw()).observe($("chart"));
+}
+function render(d){
+ $("change").replaceChildren();$("hist").replaceChildren();
+ $("title").textContent=view==="all"?"Lego collection value":NAMES[view]+" value";
+ const money=(n,c=0)=>new Intl.NumberFormat("en-CA",{style:"currency",currency:d.currency,minimumFractionDigits:c,maximumFractionDigits:c}).format(n);
+ const signed=n=>(n>=0?"+":"−")+money(Math.abs(n));
+ const day=s=>new Date(s+"T12:00:00").toLocaleDateString("en-CA",{month:"short",day:"numeric",year:"numeric"});
+ const H=d.history,n=t=>d.sets.reduce((a,s)=>a+(s.type===t?s.qty:0),0),plural=(k,w)=>k?`${k} ${w}${k>1?"s":""}`:"",priced=d.sets.filter(s=>s.each!=null);
+ $("total").textContent=H.length?money(H.at(-1).total):"Waiting for prices";
+ $("meta").textContent=[plural(n("S"),"set"),plural(n("M"),"minifigure")].filter(Boolean).join(" and ")+(H.length?`, updated ${day(H.at(-1).date)}`:". The first update hasn't run yet.")+(H.length&&priced.length<d.sets.length?`. ${d.sets.length-priced.length} without a price`:"");
+ const line=(n,t)=>$("change").append(el("div",n>=0?"up":"down",signed(n)+" "+t));
+ if(H.length>1){const last=H.at(-1),cut=new Date(new Date(last.date)-30*864e5).toISOString().slice(0,10);
+  const from=H.find(h=>h.date>=cut);line(last.total-from.total,"since "+day(from.date))}
+ const paid=priced.filter(s=>s.paid!=null);
+ if(paid.length)line(paid.reduce((a,s)=>a+(s.each-s.paid)*s.qty,0),`compared with what you paid (${paid.length} of ${d.sets.length} listings)`);
+ const head=el("tr");head.append(el("th","","Date"),el("th","","Total"));$("hist").append(head);
+ [...H].reverse().forEach(h=>{const r=el("tr");r.append(el("td","",day(h.date)),el("td","",money(h.total)));$("hist").append(r)});
+ redraw=()=>chart(H,money,day);redraw();
+ const list=()=>{const q=$("q").value.trim().toLowerCase(),by=$("sort").value,v=s=>s.each==null?-1:s.each*s.qty;
+  const rows=d.sets.filter(s=>(s.no+" "+(s.name||"")).toLowerCase().includes(q)).sort((a,b)=>by==="value"?v(b)-v(a):by==="year"?(b.year||0)-(a.year||0):(a.name||a.no).localeCompare(b.name||b.no));
+  $("list").replaceChildren(...rows.map(s=>{const li=el("li"),pic=el("div","pic");
+   if(s.image){const i=el("img");i.src=s.image;i.alt="";i.loading="lazy";i.onerror=()=>i.remove();pic.append(i)}
+   const mid=el("div");mid.append(el("div","name",s.name||(s.type==="M"?"Minifigure ":"Set ")+s.no),el("div","soft",[s.no.replace(/-1$/,""),s.year,cond(s),s.qty>1?"×"+s.qty:""].filter(Boolean).join(" · ")));
+   const val=el("div","val");val.append(el("b","",s.each==null?"–":money(s.each*s.qty)));
+   if(s.basis==="asking")val.append(el("div","soft","asking"));
+   if(s.paid!=null&&s.each!=null){const g=(s.each-s.paid)*s.qty;val.append(el("div",g>=0?"up":"down",signed(g)))}
+   li.append(pic,mid,val);return li}));
+  if(!rows.length)$("list").append(el("li","","Nothing matches."))};
+ $("q").oninput=$("sort").onchange=list;list();
+ $("note").textContent=`Values are average BrickLink sold prices from the last six months. "Asking" means none sold, so it uses listed prices.`+(d.sets.some(s=>s.sub==="I")?` Incomplete sets are counted at ${Math.round(d.incomplete_factor*100)}% of the used price.`:"");
+}
+function chart(H,money,day){
+ const box=$("chart");box.replaceChildren();box.style.height="";
+ if(H.length<2){box.style.height="auto";box.append(el("p","soft",H.length?"The chart starts after the second daily update.":"The chart starts once prices come in."));return}
+ const W=box.clientWidth,h=220,L=64,R=14,T=12,B=26,ns="http://www.w3.org/2000/svg";
+ const mk=(t,a,x)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);if(x)e.textContent=x;return e};
+ const ts=H.map(p=>+new Date(p.date)),vs=H.map(p=>p.total);let lo=Math.min(...vs),hi=Math.max(...vs);
+ const raw=Math.max((hi-lo)/3,hi*.005,1),mag=10**Math.floor(Math.log10(raw)),step=[1,2,5,10].map(m=>m*mag).find(m=>m>=raw);
+ lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;if(hi===lo)hi+=step;
+ const x=t=>L+(t-ts[0])/(ts.at(-1)-ts[0])*(W-L-R),y=v=>T+(hi-v)/(hi-lo)*(h-T-B);
+ const svg=mk("svg",{viewBox:`0 0 ${W} ${h}`,role:"img","aria-label":`Total value from ${money(vs[0])} to ${money(vs.at(-1))}`});
+ for(let v=lo;v<=hi+step/2;v+=step){svg.append(mk("line",{x1:L,x2:W-R,y1:y(v),y2:y(v),stroke:"var(--line)"}),mk("text",{x:L-8,y:y(v)+4,"text-anchor":"end"},money(v)))}
+ svg.append(mk("text",{x:L,y:h-6},day(H[0].date)),mk("text",{x:W-R,y:h-6,"text-anchor":"end"},day(H.at(-1).date)));
+ svg.append(mk("polyline",{points:H.map((p,i)=>x(ts[i])+","+y(p.total)).join(" "),fill:"none",stroke:"var(--series)","stroke-width":2,"stroke-linejoin":"round"}));
+ const cross=mk("line",{y1:T,y2:h-B,stroke:"var(--soft)",visibility:"hidden"}),dot=mk("circle",{r:4.5,fill:"var(--series)",stroke:"var(--card)","stroke-width":2,cx:x(ts.at(-1)),cy:y(vs.at(-1))});
+ svg.append(cross,dot);const tip=el("div");tip.id="tip";tip.hidden=true;box.append(svg,tip);
+ svg.onpointermove=e=>{const px=e.clientX-box.getBoundingClientRect().left;let i=0;ts.forEach((t,k)=>{if(Math.abs(x(t)-px)<Math.abs(x(ts[i])-px))i=k});
+  const X=x(ts[i]);cross.setAttribute("x1",X);cross.setAttribute("x2",X);cross.setAttribute("visibility","visible");dot.setAttribute("cx",X);dot.setAttribute("cy",y(vs[i]));
+  tip.hidden=false;tip.textContent=day(H[i].date)+"  "+money(vs[i]);tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,X-tip.offsetWidth/2))+"px"};
+ svg.onpointerleave=()=>{tip.hidden=true;cross.setAttribute("visibility","hidden");dot.setAttribute("cx",x(ts.at(-1)));dot.setAttribute("cy",y(vs.at(-1)))};
+}
+</script>
+</body>
+</html>
